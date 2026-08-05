@@ -1,13 +1,16 @@
 # jetson-qwen-2.5-VL
 
 Qwen2.5-VL vision-language model, served via vLLM, benchmarked and accuracy-validated
-on NVIDIA Jetson AGX Orin. Evaluated as the `embedded-ai-chain` project's on-demand
-VLM tier (the "look closely" specialist called in for questions its always-on YOLO
-perception can't answer - colors, reading text, identification).
+on NVIDIA Jetson boards (Orin, and now Thor in production - see
+`configs/models.yaml`'s `platform` field). Evaluated as the `embedded-ai-chain`
+project's on-demand VLM tier (the "look closely" specialist called in for questions
+its always-on YOLO perception can't answer - colors, reading text, identification).
 
 See `CLAUDE.md` for the full architecture rationale, in particular why this repo
 holds only the container-lifecycle/HTTP-client primitives, not the scene-state
-integration code.
+integration code. See `docs/promotion-contract.md` for how a candidate evaluated
+here (model x precision x backend x platform) becomes the VLM `embedded-ai-chain`
+actually runs.
 
 ## Quick start
 

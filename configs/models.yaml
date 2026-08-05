@@ -1,31 +1,48 @@
-# Registry of Qwen2.5-VL variants to benchmark/validate on this device, keyed
-# by the --model-config value scripts/*.py accept. gpu_memory_utilization is
-# LOAD-BEARING - do not default to vLLM's own 0.9, see README.md/CLAUDE.md
-# for why (this device has ~30GB unified memory, not isolated discrete-GPU
-# VRAM). 0.6 is the value embedded-ai-chain's Phase 2e evaluation proved
-# works for the 7B AWQ model - reused here as the starting point for other
-# variants, not re-derived from scratch, but NOT verified yet for 3B/unquantized
-# (smaller/larger weights leave a different amount of budget for KV cache) -
-# treat 3b's value as an untested starting guess until a real run confirms it
-# doesn't OOM or leave the KV cache too small to be useful.
+# Registry of VLM variants to benchmark/validate, keyed by the --model-config
+# value scripts/*.py accept. `backend` and `platform` are required fields (see
+# docs/promotion-contract.md §2) - every row must say which serving backend and
+# which physical machine it targets, since gpu_memory_utilization and other
+# serving args are only meaningful relative to both.
+#
+# gpu_memory_utilization is LOAD-BEARING for platform: orin - do not default to
+# vLLM's own 0.9, see README.md/CLAUDE.md for why (that device has ~30GB unified
+# memory, not isolated discrete-GPU VRAM). 0.6 is the value embedded-ai-chain's
+# Phase 2e evaluation proved works for the 7B AWQ model on Orin - reused here as
+# the starting point for other variants, not re-derived from scratch, but NOT
+# verified for 3B/unquantized (smaller/larger weights leave a different amount
+# of budget for KV cache) - treat 3b's value as an untested starting guess until
+# a real run confirms it doesn't OOM or leave the KV cache too small to be
+# useful. These rows are historical (the VLM no longer runs on Orin by default
+# in production, see embedded-ai-chain's 2026-08-04 decision log) but stay in
+# the registry rather than being deleted - append-only, same convention as that
+# file's own decision log.
 
 7b-awq:
   model: Qwen/Qwen2.5-VL-7B-Instruct-AWQ
   precision: "AWQ int4 (weights), bf16 activations"
+  backend: vllm
+  platform: orin
   gpu_memory_utilization: 0.6
   max_model_len: 4096
   notes: >
-    Official Qwen-published 4-bit AWQ. Verified working on this device at
+    Official Qwen-published 4-bit AWQ. Verified working on Orin at
     gpu_memory_utilization=0.6 (embedded-ai-chain Phase 2e, 2026-07-31):
     cold start ~270s, p50 latency 1129ms, ~21GB system RAM steady state.
+    Superseded in production by the same model served on Thor (see
+    embedded-ai-chain's RemoteVlmCoordinator, 2026-08-04) - no separate
+    registry row yet because Thor's serving args haven't needed any
+    platform-specific tuning of its own (~122GiB unified memory, no
+    gpu_memory_utilization pressure).
 
 3b-awq:
   model: Qwen/Qwen2.5-VL-3B-Instruct-AWQ
   precision: "AWQ int4 (weights), bf16 activations"
+  backend: vllm
+  platform: orin
   gpu_memory_utilization: 0.6
   max_model_len: 4096
   notes: >
     Official Qwen-published 4-bit AWQ, smaller sibling of 7b-awq. Not yet
-    benchmarked on this device - gpu_memory_utilization inherited from 7b-awq
-    as a starting point, re-tune if it fails to start or leaves too little
-    KV cache (see VlmCoordinator's --gpu-memory-utilization docs).
+    benchmarked - gpu_memory_utilization inherited from 7b-awq as a starting
+    point, re-tune if it fails to start or leaves too little KV cache (see
+    VlmCoordinator's --gpu-memory-utilization docs).

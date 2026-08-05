@@ -83,6 +83,21 @@ utilization - confirmed via a real OOM (`ValueError: Free memory on device cuda:
 check `free -h` / `docker ps` for other GPU-heavy containers before starting this
 one for a real benchmark run, not just before a demo.
 
+## Promotion contract
+
+See `docs/promotion-contract.md` for how a candidate evaluated here (model x
+precision x backend x platform) is allowed to become the VLM `embedded-ai-chain`
+actually runs: the integration contract it must meet (OpenAI-compatible HTTP,
+already satisfied by both `VlmCoordinator` and `RemoteVlmCoordinator`), the
+scorecard every candidate is measured against, and where the decision gets
+recorded. `configs/models.yaml` rows now require `backend` and `platform` fields
+per that doc's §2.
+
+See `docs/TODO.md` for the phased action list toward actually running that
+contract for real (remote-target support is the current blocker — every script
+here can only start/stop a local Docker container, none can point at Thor's
+already-running server yet).
+
 ## Current State
 
 `7b-awq` benchmarked for real in `embedded-ai-chain` prior to this repo's creation
