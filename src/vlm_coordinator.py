@@ -160,6 +160,108 @@ class VlmCoordinator:
             self._ready_event.set()
 
 
+class RemoteVlmCoordinator:
+    """Talks to an already-running vLLM (or any OpenAI-compatible-serving)
+    server on a separate, externally-managed machine - currently a Jetson
+    Thor, see docs/promotion-contract.md §1 - instead of starting/stopping a
+    local Docker container. Mirrors embedded-ai-chain's own class of the
+    same name (src/vlm_coordinator.py there) exactly: same duck-typed
+    interface (`base_url`, `model`, `start()`, `wait_ready()`, `stop()`), so
+    any script here that accepts a coordinator instance needs no changes to
+    work against a remote target. Not imported from that repo - this repo
+    stays standalone (see README's "Why this is a separate repo").
+
+    start()/stop() are deliberately no-ops: this class doesn't own the
+    remote server's lifecycle, so there is no cold start to measure here -
+    callers must not report `cold_start_ms` from a run against this class
+    as a real number (see scripts' `--target remote` handling)."""
+
+    def __init__(
+        self,
+        model: str,
+        host: str,
+        port: int = 8000,
+        ready_timeout: float = 600.0,
+        poll_interval: float = 2.0,
+        **_ignored,  # e.g. gpu_memory_utilization - accepted so callers can
+                     # pass the same variant dict regardless of target
+    ):
+        self._model = model
+        self._host = host
+        self._port = port
+        self._ready_timeout = ready_timeout
+        self._poll_interval = poll_interval
+        self.error: BaseException | None = None
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self._host}:{self._port}"
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    def start(self) -> None:
+        pass  # nothing to launch - see class docstring
+
+    def wait_ready(self, timeout: float | None = None) -> bool:
+        deadline = time.monotonic() + (timeout if timeout is not None else self._ready_timeout)
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(f"{self.base_url}/health", timeout=2) as resp:
+                    if resp.status == 200:
+                        return True
+            except (urllib.error.URLError, ConnectionError, TimeoutError):
+                pass
+            time.sleep(self._poll_interval)
+        return False
+
+    def stop(self, timeout: float | None = None) -> None:
+        pass  # doesn't own the remote server's lifecycle - see class docstring
+
+
+def add_target_args(parser) -> None:
+    """Shared --target/--remote-host/--remote-port args for every
+    scripts/*.py benchmark/validate entry point, so the four callers don't
+    each hand-duplicate the same flags and dispatch logic (see
+    build_coordinator below)."""
+    parser.add_argument(
+        "--target", choices=["local", "remote"], default="local",
+        help="'local' starts/stops a Docker container on this machine (default); "
+        "'remote' talks to an already-running server elsewhere (e.g. Thor) - "
+        "see --remote-host/--remote-port",
+    )
+    parser.add_argument(
+        "--remote-host", default=None,
+        help="required with --target remote - e.g. the Thor's LAN IP",
+    )
+    parser.add_argument(
+        "--remote-port", type=int, default=8000,
+        help="port the remote server listens on (default 8000)",
+    )
+
+
+def build_coordinator(args, variant: dict, ready_timeout: float, **local_kwargs):
+    """Constructs the right coordinator for --target local/remote. Callers
+    pass whatever local-only kwargs VlmCoordinator needs (gpu_memory_utilization,
+    max_model_len, enable_prefix_caching, ...) - ignored for --target remote,
+    matching RemoteVlmCoordinator's **_ignored."""
+    if args.target == "remote":
+        if not args.remote_host:
+            raise SystemExit("--target remote requires --remote-host")
+        return RemoteVlmCoordinator(
+            model=variant["model"],
+            host=args.remote_host,
+            port=args.remote_port,
+            ready_timeout=ready_timeout,
+        )
+    return VlmCoordinator(
+        model=variant["model"],
+        ready_timeout=ready_timeout,
+        **local_kwargs,
+    )
+
+
 if __name__ == "__main__":
     # Manual smoke test - real Docker/GPU. Starts the container, waits for
     # /health, prints the model list, then tears down. Ctrl-C to stop early.

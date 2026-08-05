@@ -29,7 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from model_config import load_model_config  # noqa: E402
 from vlm_client import call_vlm  # noqa: E402
-from vlm_coordinator import VlmCoordinator  # noqa: E402
+from vlm_coordinator import add_target_args, build_coordinator  # noqa: E402
 
 _GQA_ROOT = Path("/opt/datasets/VLM/gqa")
 _QUESTIONS_JSONL = _GQA_ROOT / "llava_gqa_testdev_balanced.jsonl"
@@ -46,6 +46,7 @@ def parse_args():
     p.add_argument("--limit", type=int, default=None, help="Only score the first N questions")
     p.add_argument("--ready-timeout", type=float, default=600.0)
     p.add_argument("--results-json", default=None)
+    add_target_args(p)
     return p.parse_args()
 
 
@@ -72,14 +73,18 @@ def main():
 
     answer_key = json.loads(_ANSWERS_JSON.read_text())
 
-    coordinator = VlmCoordinator(
-        model=variant["model"],
+    coordinator = build_coordinator(
+        args,
+        variant,
+        ready_timeout=args.ready_timeout,
         gpu_memory_utilization=gpu_memory_utilization,
         max_model_len=max_model_len,
-        ready_timeout=args.ready_timeout,
     )
 
-    print(f"Starting vLLM container for {variant['model']}...", flush=True)
+    if args.target == "remote":
+        print(f"Connecting to {variant['model']} at {args.remote_host}:{args.remote_port}...", flush=True)
+    else:
+        print(f"Starting vLLM container for {variant['model']}...", flush=True)
     coordinator.start()
     try:
         if not coordinator.wait_ready():
@@ -125,7 +130,11 @@ def main():
             "n_scored": n_scored,
             "n_correct": n_correct,
             "accuracy": (n_correct / n_scored) if n_scored else None,
+            "target": args.target,
         }
+        if args.target == "remote":
+            row["remote_host"] = args.remote_host
+            row["remote_port"] = args.remote_port
         print(json.dumps(row, indent=2))
 
         if args.results_json:
@@ -135,7 +144,8 @@ def main():
             rows.append(row)
             out.write_text(json.dumps(rows, indent=2))
     finally:
-        print("Stopping vLLM container...", flush=True)
+        if args.target != "remote":
+            print("Stopping vLLM container...", flush=True)
         coordinator.stop()
 
 

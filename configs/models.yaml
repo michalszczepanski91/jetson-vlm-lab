@@ -46,3 +46,24 @@
     benchmarked - gpu_memory_utilization inherited from 7b-awq as a starting
     point, re-tune if it fails to start or leaves too little KV cache (see
     VlmCoordinator's --gpu-memory-utilization docs).
+
+7b-awq-thor:
+  model: Qwen/Qwen2.5-VL-7B-Instruct-AWQ
+  precision: "AWQ int4 (weights), bf16 activations"
+  backend: vllm
+  platform: thor
+  gpu_memory_utilization: null  # not controlled by these scripts - see note
+  max_model_len: null  # unknown - see note
+  notes: >
+    What's actually running in production right now (embedded-ai-chain's
+    RemoteVlmCoordinator, 2026-08-04), reached over the LAN rather than
+    started by this repo's scripts - use --target remote --remote-host
+    <thor-ip> (see docs/promotion-contract.md §1 and README's Quick start).
+    gpu_memory_utilization/max_model_len are left null rather than guessed:
+    the server was launched independently on Thor (see that project's
+    docs/environment.md for however it's actually started there), not by
+    VlmCoordinator, so this repo doesn't know its real serving args -
+    confirm and fill in before treating them as fact. No formal scorecard
+    exists for this row yet (only the 2026-08-04 migration's ad-hoc
+    standalone/pipeline spot checks: 2.11s / 3.16s) - see docs/TODO.md
+    Phase C.

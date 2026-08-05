@@ -37,7 +37,7 @@ from harness import run_benchmark  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from model_config import load_model_config  # noqa: E402
 from vlm_client import call_vlm  # noqa: E402
-from vlm_coordinator import VlmCoordinator  # noqa: E402
+from vlm_coordinator import add_target_args, build_coordinator  # noqa: E402
 
 _DEFAULT_IMAGE = "/opt/datasets/VLM/gqa/images/1000.jpg"
 _DEFAULT_PROMPT = "Describe what you see in this image in one sentence."
@@ -61,6 +61,7 @@ def parse_args():
     p.add_argument("--runs", type=int, default=30)
     p.add_argument("--ready-timeout", type=float, default=600.0)
     p.add_argument("--results-json", default=None)
+    add_target_args(p)
     return p.parse_args()
 
 
@@ -76,12 +77,13 @@ def main():
     if frame is None:
         raise SystemExit(f"could not read {args.image}")
 
-    coordinator = VlmCoordinator(
-        model=variant["model"],
+    coordinator = build_coordinator(
+        args,
+        variant,
+        ready_timeout=args.ready_timeout,
         gpu_memory_utilization=gpu_memory_utilization,
         max_model_len=max_model_len,
         enable_prefix_caching=args.enable_prefix_caching,
-        ready_timeout=args.ready_timeout,
     )
 
     def setup():
@@ -96,6 +98,32 @@ def main():
     def teardown(_coordinator):
         coordinator.stop()
 
+    extra_metadata = {
+        "model_config": args.model_config,
+        "gpu_memory_utilization": gpu_memory_utilization,
+        "max_model_len": max_model_len,
+        "image": args.image,
+        "prompt": args.prompt,
+        "max_tokens": args.max_tokens,
+        "target": args.target,
+        "rss_mb_caveat": "not meaningful - model runs inside the vLLM container, "
+        "this process is just an HTTP client.",
+    }
+    if args.target == "remote":
+        extra_metadata["remote_host"] = args.remote_host
+        extra_metadata["remote_port"] = args.remote_port
+        extra_metadata["cold_start_caveat"] = (
+            "not meaningful - RemoteVlmCoordinator.start() is a no-op, the server "
+            "was already running before this script started; cold_start_ms below "
+            "measures nothing"
+        )
+        extra_metadata["tegrastats_caveat"] = (
+            "system_ram_mb/power_mw/thermal_c/nvpmodel_mode/jetson_clocks_locked "
+            "below describe the machine running THIS script, not the remote "
+            "inference server actually doing the work - meaningless for judging "
+            "the server's real thermal/power/memory behavior"
+        )
+
     run_benchmark(
         setup,
         work,
@@ -107,16 +135,7 @@ def main():
         warmup_max=args.warmup_max,
         runs=args.runs,
         results_json=args.results_json,
-        extra_metadata={
-            "model_config": args.model_config,
-            "gpu_memory_utilization": gpu_memory_utilization,
-            "max_model_len": max_model_len,
-            "image": args.image,
-            "prompt": args.prompt,
-            "max_tokens": args.max_tokens,
-            "rss_mb_caveat": "not meaningful - model runs inside the vLLM container, "
-            "this process is just an HTTP client.",
-        },
+        extra_metadata=extra_metadata,
     )
 
 

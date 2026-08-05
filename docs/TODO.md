@@ -11,15 +11,17 @@ each phase's output is what the next one measures against.
 - [x] `configs/models.yaml` schema: `backend`/`platform` required fields, retrofitted
       onto the existing `7b-awq`/`3b-awq` (orin) rows
 - [x] `embedded-ai-chain`'s submodule registration fixed (was half-registered:
-      `.gitmodules` had the entry, index didn't) — staged in the parent repo
-- [ ] Commit the above in both repos: this repo's doc/config/README changes, then
-      the parent repo's `.gitmodules` + gitlink bump to point at that commit
-- [ ] Add a `configs/models.yaml` row for what's *actually* running in production
-      right now — `Qwen2.5-VL-7B-Instruct-AWQ` served on Thor via
-      `embedded-ai-chain`'s `RemoteVlmCoordinator` — currently missing from the
-      registry entirely, so the file doesn't reflect reality
+      `.gitmodules` had the entry, index didn't) — committed in both repos
+      (`0d3141c` here, `de4a7d9` in the parent)
+- [x] Added a `configs/models.yaml` row (`7b-awq-thor`) for what's *actually*
+      running in production — `Qwen2.5-VL-7B-Instruct-AWQ` served on Thor via
+      `embedded-ai-chain`'s `RemoteVlmCoordinator`. `gpu_memory_utilization`/
+      `max_model_len` deliberately left `null` (unknown, not guessed) since
+      Thor's server is launched independently of this repo — fill in once
+      confirmed against however it's actually started there
+- [ ] Commit this phase's remaining work (Phase B below) once it lands
 
-**GATE A** — registry matches production reality, both repos' changes committed.
+**GATE A** — registry matches production reality, committed. **Met.**
 
 ## Phase B — Remote-target support (blocking; nothing in Phase C is measurable without this)
 
@@ -30,26 +32,38 @@ already-running remote server. The promotion contract requires measuring
 candidates "on the platform it would actually run on in production" (currently
 Thor), so this is a real gap, not a nice-to-have.
 
-- [ ] Add a `RemoteVlmCoordinator` to this repo's `src/vlm_coordinator.py`, mirroring
+- [x] Added `RemoteVlmCoordinator` to this repo's `src/vlm_coordinator.py`, mirroring
       `embedded-ai-chain`'s (same duck type: `base_url`, `model`, `start()`,
       `wait_ready()`, `stop()`; `start()`/`stop()` no-ops, `wait_ready()` polls
-      `/health`) — do not import it from the parent repo, this repo stays standalone
-      (see README's "Why this is a separate repo")
-- [ ] Give each script a `--target {local,remote}` flag (or equivalent env var,
-      matching `embedded-ai-chain`'s `EMBEDDED_AI_CHAIN_VLM_REMOTE_HOST`/`_PORT`
-      convention rather than inventing a new one) that picks which coordinator class
-      to construct
-- [ ] Decide how "cold start" is reported when `--target remote`: a
-      `RemoteVlmCoordinator` doesn't own the server's lifecycle, so there's no
-      container start to time. Options: omit the metric for remote runs (mark N/A in
-      the scorecard, not zero) or measure "reconnect after idle" as a different,
-      explicitly-named metric — don't silently report a meaningless number
-- [ ] `Makefile`: new targets (or flag passthrough) for running the existing
-      `benchmark`/`benchmark-streaming`/`validate-gqa`/`validate-textvqa` targets
-      against Thor
+      `/health`) — not imported from the parent repo, this repo stays standalone.
+      Also added shared `add_target_args()`/`build_coordinator()` helpers so the
+      four scripts don't each hand-duplicate the same flags/dispatch logic
+- [x] Every script (`benchmark.py`, `benchmark_streaming.py`, `validate_gqa.py`,
+      `validate_textvqa.py`) now takes `--target {local,remote}` plus
+      `--remote-host`/`--remote-port` (own flags, not env vars — deliberately not
+      reusing `embedded-ai-chain`'s `EMBEDDED_AI_CHAIN_VLM_REMOTE_HOST` convention,
+      since these are one-off benchmark invocations, not a persistent pipeline
+      process reading its environment at import time)
+- [x] Cold start handled: `--target remote` results carry a `cold_start_caveat` in
+      `extra_metadata`/the output row stating `cold_start_ms` measures nothing
+      (`RemoteVlmCoordinator.start()` is a no-op) — not omitted (the harness always
+      produces the field) but explicitly flagged as meaningless, not silently
+      reported as if real
+- [x] `benchmark.py` also flags `tegrastats_caveat`: power/thermal/RAM/nvpmodel
+      numbers describe the machine *running the script*, not the remote inference
+      server — a gap only found while wiring this up, not anticipated when Phase B
+      was first scoped
+- [ ] `Makefile`: **decided not to add remote targets** — the host is
+      environment-specific (a LAN IP), hardcoding it into a Makefile target would
+      be worse than the one-line commands now documented in README's Quick start.
+      Revisit only if a stable, always-reachable hostname for Thor exists later
+- [ ] Not yet run for real against actual Thor hardware — everything above is
+      unit-tested (mocked `urlopen`/`Popen`) but no real `--target remote` request
+      has hit a real server yet. That real run is what Gate B actually requires
 
 **GATE B** — one real run of each script against Thor's already-running server
-succeeds end-to-end (not just unit-tested).
+succeeds end-to-end (not just unit-tested). **Not yet met** — code is in place,
+real-hardware verification is the remaining item.
 
 ## Phase C — Real Thor scorecard for the current model
 

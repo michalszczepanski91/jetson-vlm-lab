@@ -14,7 +14,9 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from vlm_coordinator import VlmCoordinator  # noqa: E402
+import argparse
+
+from vlm_coordinator import RemoteVlmCoordinator, VlmCoordinator, add_target_args, build_coordinator  # noqa: E402
 
 
 def _wait_until(predicate, timeout=3.0, interval=0.02):
@@ -138,3 +140,67 @@ def test_prefix_caching_disabled_adds_the_flag():
 
     cmd = mock_popen.call_args[0][0]
     assert "--no-enable-prefix-caching" in cmd
+
+
+def test_remote_coordinator_base_url_and_model_properties():
+    coordinator = RemoteVlmCoordinator(model="fake/model", host="10.0.0.5", port=9000)
+    assert coordinator.base_url == "http://10.0.0.5:9000"
+    assert coordinator.model == "fake/model"
+
+
+def test_remote_coordinator_start_and_stop_are_noops():
+    coordinator = RemoteVlmCoordinator(model="fake/model", host="10.0.0.5")
+    coordinator.start()  # must not raise / must not touch subprocess
+    coordinator.stop()
+
+
+def test_remote_coordinator_wait_ready_true_once_health_responds():
+    healthy_resp = MagicMock()
+    healthy_resp.status = 200
+    healthy_resp.__enter__.return_value = healthy_resp
+    with patch("vlm_coordinator.urllib.request.urlopen", return_value=healthy_resp):
+        coordinator = RemoteVlmCoordinator(model="fake/model", host="10.0.0.5", ready_timeout=3.0)
+        assert coordinator.wait_ready() is True
+
+
+def test_remote_coordinator_wait_ready_false_on_timeout():
+    with patch("vlm_coordinator.urllib.request.urlopen", side_effect=urllib.error.URLError("refused")):
+        coordinator = RemoteVlmCoordinator(model="fake/model", host="10.0.0.5", ready_timeout=0.2, poll_interval=0.05)
+        assert coordinator.wait_ready() is False
+
+
+def test_remote_coordinator_ignores_local_only_kwargs():
+    # A caller passes the same variant-derived kwargs regardless of target;
+    # RemoteVlmCoordinator must accept and drop ones it has no use for.
+    coordinator = RemoteVlmCoordinator(
+        model="fake/model", host="10.0.0.5", gpu_memory_utilization=0.6, max_model_len=4096,
+    )
+    assert coordinator.model == "fake/model"
+
+
+def test_build_coordinator_local_by_default():
+    p = argparse.ArgumentParser()
+    add_target_args(p)
+    args = p.parse_args([])
+    coordinator = build_coordinator(args, {"model": "fake/model"}, ready_timeout=1.0)
+    assert isinstance(coordinator, VlmCoordinator)
+
+
+def test_build_coordinator_remote_requires_host():
+    p = argparse.ArgumentParser()
+    add_target_args(p)
+    args = p.parse_args(["--target", "remote"])
+    try:
+        build_coordinator(args, {"model": "fake/model"}, ready_timeout=1.0)
+        assert False, "expected SystemExit"
+    except SystemExit:
+        pass
+
+
+def test_build_coordinator_remote_with_host():
+    p = argparse.ArgumentParser()
+    add_target_args(p)
+    args = p.parse_args(["--target", "remote", "--remote-host", "10.0.0.5", "--remote-port", "9000"])
+    coordinator = build_coordinator(args, {"model": "fake/model"}, ready_timeout=1.0)
+    assert isinstance(coordinator, RemoteVlmCoordinator)
+    assert coordinator.base_url == "http://10.0.0.5:9000"

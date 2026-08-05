@@ -28,8 +28,24 @@ make validate-textvqa LIMIT=100                  # TextVQA accuracy - needs data
 make test                                        # unit tests, no Docker/GPU needed
 ```
 
+To measure against an already-running remote server (e.g. Thor) instead of
+starting a local Docker container, pass `--target remote --remote-host <ip>` to
+any `scripts/*.py` directly (no Makefile target - the host is environment-specific,
+not something to hardcode):
+
+```bash
+uv run python scripts/benchmark.py --model-config 7b-awq-thor --target remote --remote-host <thor-ip>
+uv run python scripts/validate_gqa.py --model-config 7b-awq-thor --target remote --remote-host <thor-ip> --limit 100
+```
+
+See `docs/promotion-contract.md` §1 for why this needs no new coordinator logic
+(`RemoteVlmCoordinator` mirrors `embedded-ai-chain`'s own) and `docs/TODO.md` Phase
+B/C for what's still missing before this produces a real scorecard (cold start and
+tegrastats-derived numbers are not meaningful for a remote target - each script
+flags this in its own output, don't strip those caveats when reporting results).
+
 Every `scripts/*.py` accepts `--model-config <name>` (see `configs/models.yaml` for
-the registry - currently `7b-awq` and `3b-awq`) rather than hardcoding a single model,
+the registry - currently `7b-awq`, `3b-awq`, and `7b-awq-thor`) rather than hardcoding a single model,
 so adding a new size/quantization to evaluate means adding a row to that file, not
 editing every script.
 
