@@ -41,11 +41,34 @@ Each row declares:
 - `backend` - `vllm` | `tensorrt-llm` (extend only when a backend is actually tried)
 - `platform` - `orin` | `thor` (extend only when a platform is actually tried)
 - `gpu_memory_utilization` / other backend-specific serving args
+- `extra_args` - optional list of extra flags passed straight to `vllm serve`
+  (e.g. `["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]`) for
+  anything `VlmCoordinator`'s constructor has no dedicated parameter for, so adding
+  a new serving flag to try doesn't require a new coordinator parameter each time
 - `notes`
 
 Existing Orin rows stay even though the VLM no longer runs on Orin by default in
 production - they're historical measurements, not stale config (append-only, same
 convention as `embedded-ai-chain/docs/TODO.md`'s decision log).
+
+### 2a. Choosing how to get int8 (2026-08-05)
+
+No int8 checkpoint search turned up an option that was both trustworthy provenance
+and vLLM-compatible for either Qwen2.5-VL or Qwen3-VL: results were OpenVINO-format
+(wrong runtime), or third-party HF uploads - several of which were "abliterated" /
+"uncensored" / "Heretic" fine-tunes, not appropriate anywhere near this project.
+Chosen instead: point a registry row at the *official* fp16 checkpoint and add
+`--quantization bitsandbytes --load-format bitsandbytes` to `extra_args`, so vLLM
+quantizes the official weights itself at load time - same method, same model
+identity, for both families, no third-party weights involved. Real finding (2026-08-05): this path is currently blocked on **both** platforms -
+`ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin` ships `bitsandbytes==0.48.0.dev0`
+and `...latest-jetson-thor` ships `bitsandbytes==0.48.0` (a full release, but
+still short), both below what this vLLM version's bitsandbytes loader requires
+(`>=0.48.1`) - confirmed independently on each platform, not assumed from one to
+the other, since the two images could plausibly have differed. See those rows'
+notes in `configs/models.yaml`. Not yet attempted: upgrading bitsandbytes
+in-image; aarch64/Jetson wheel availability for the newer version is
+unconfirmed.
 
 ## 3. Scorecard
 

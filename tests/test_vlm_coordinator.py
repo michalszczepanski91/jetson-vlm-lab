@@ -142,6 +142,34 @@ def test_prefix_caching_disabled_adds_the_flag():
     assert "--no-enable-prefix-caching" in cmd
 
 
+def test_extra_args_appended_to_the_docker_command():
+    proc = _fake_proc()
+    with patch("vlm_coordinator.subprocess.Popen", return_value=proc) as mock_popen, \
+         patch("vlm_coordinator.urllib.request.urlopen", side_effect=urllib.error.URLError("refused")), \
+         patch("vlm_coordinator.subprocess.run"):
+        coordinator = VlmCoordinator(
+            model="fake/model", extra_args=["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"],
+        )
+        coordinator.start()
+        coordinator.stop()
+
+    cmd = mock_popen.call_args[0][0]
+    assert cmd[-4:] == ["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]
+
+
+def test_no_extra_args_by_default():
+    proc = _fake_proc()
+    with patch("vlm_coordinator.subprocess.Popen", return_value=proc) as mock_popen, \
+         patch("vlm_coordinator.urllib.request.urlopen", side_effect=urllib.error.URLError("refused")), \
+         patch("vlm_coordinator.subprocess.run"):
+        coordinator = VlmCoordinator(model="fake/model")
+        coordinator.start()
+        coordinator.stop()
+
+    cmd = mock_popen.call_args[0][0]
+    assert cmd[-1] == "--trust-remote-code"
+
+
 def test_remote_coordinator_base_url_and_model_properties():
     coordinator = RemoteVlmCoordinator(model="fake/model", host="10.0.0.5", port=9000)
     assert coordinator.base_url == "http://10.0.0.5:9000"

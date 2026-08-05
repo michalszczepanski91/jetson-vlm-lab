@@ -4,12 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Qwen2.5-VL (vision-language model) served via vLLM, for NVIDIA Jetson AGX Orin. Sibling
-project to `jetson-yolov8-trt`/`jetson-whisper-trt`/`jetson-piper`/`jetson-chatterbox`,
-pulled into `embedded-ai-chain` as a `third_party/` git submodule. Evaluated there as
-the on-demand VLM tier: YOLO (always-on) -> NanoOWL (cheap open-vocab) -> **this**
-(on-demand, gated - only for questions the cheap tiers structurally can't answer:
-colors, reading text, identification).
+VLM (vision-language model) selection lab for NVIDIA Jetson boards (Orin, Thor) - tests
+multiple model families/precisions/backends (see `docs/promotion-contract.md`) served via
+vLLM, not one fixed model. Originally scaffolded around Qwen2.5-VL alone (hence the
+`jetson-qwen-2.5-VL` GitHub repo name, not yet renamed there - see README) before
+broadening to also cover Qwen3-VL. Sibling project to
+`jetson-yolov8-trt`/`jetson-whisper-trt`/`jetson-piper`/`jetson-chatterbox`, pulled into
+`embedded-ai-chain` as a `third_party/` git submodule. Evaluated there as the on-demand
+VLM tier: YOLO (always-on) -> NanoOWL (cheap open-vocab) -> **whatever wins here**
+(on-demand, gated - only for questions the cheap tiers structurally can't answer: colors,
+reading text, identification).
 
 ## Common Commands
 
@@ -33,16 +37,20 @@ dependency on `embedded-ai-chain`'s own modules:
   place.
 - `src/vlm_client.py` - `call_vlm(coordinator, prompt, frame, max_tokens)`, the
   blocking (image, prompt) -> answer HTTP round trip against vLLM's
-  OpenAI-compatible `/v1/chat/completions`. Extracted from what was
-  `VlmProducer._call_vlm` in `embedded-ai-chain` - that class's non-blocking
-  submit()/worker-thread/`scene_state.write()` wrapper stays in `embedded-ai-chain`
-  (it's inherently coupled to that project's scene-state architecture), but the
-  actual HTTP call needed no such coupling and is reused from both places now:
-  this repo's own `scripts/*.py`, and `embedded-ai-chain`'s `VlmProducer` (imported
-  from this repo via the `third_party/jetson-qwen-2.5-VL` submodule path, same
-  pattern `yolo_producer.py` uses for `jetson-yolov8-trt`'s `TRTDetector`).
+  OpenAI-compatible `/v1/chat/completions`. Same shape as what
+  `embedded-ai-chain`'s `VlmProducer._call_vlm` does internally.
 - `src/model_config.py` - loads a named variant (`7b-awq`, `3b-awq`, ...) from
   `configs/models.yaml`, the single place new sizes/quantizations get registered.
+
+**Correction (found 2026-08-05, while renaming this repo)**: `src/vlm_coordinator.py`
+here is **not actually imported** by `embedded-ai-chain`'s `VlmProducer` despite an
+earlier version of this doc claiming so - `embedded-ai-chain/src/vlm_producer.py` does
+`from vlm_coordinator import VlmCoordinator` against its own local copy in that repo's
+own `src/`, the same way `benchmarks/harness.py` here is a hand-maintained copy of
+`embedded-ai-chain`'s, not an import (see that module's own docstring). Keep this repo's
+`vlm_coordinator.py`/`vlm_client.py` in sync with the parent's by hand if either changes
+in a way worth having in both - there's no automated sync, and no live import wiring
+either, contrary to what this file previously said.
 
 **What stays in `embedded-ai-chain` and does NOT move here**: `vlm_session.py`
 (idle-timeout lifecycle policy tied to the live dialogue loop) and `vlm_producer.py`

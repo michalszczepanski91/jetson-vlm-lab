@@ -1,10 +1,17 @@
-# jetson-qwen-2.5-VL
+# jetson-vlm-lab
 
-Qwen2.5-VL vision-language model, served via vLLM, benchmarked and accuracy-validated
-on NVIDIA Jetson boards (Orin, and now Thor in production - see
-`configs/models.yaml`'s `platform` field). Evaluated as the `embedded-ai-chain`
-project's on-demand VLM tier (the "look closely" specialist called in for questions
-its always-on YOLO perception can't answer - colors, reading text, identification).
+Vision-language model selection lab for NVIDIA Jetson boards (Orin, and now Thor in
+production - see `configs/models.yaml`'s `platform` field). Serves candidates via
+vLLM and benchmarks/accuracy-validates them so one can be picked with real numbers,
+not a guess - currently comparing Qwen2.5-VL and Qwen3-VL across fp16/int8/AWQ. The
+winner is evaluated in `embedded-ai-chain` as that project's on-demand VLM tier (the
+"look closely" specialist called in for questions its always-on YOLO perception
+can't answer - colors, reading text, identification). See `docs/promotion-contract.md`
+for exactly how a candidate here becomes that.
+
+(GitHub repo is still named `jetson-qwen-2.5-VL` as of this writing - a rename to
+match is pending, see this repo's git history/CLAUDE.md for the full story of why
+the local path and this README already moved ahead of it.)
 
 See `CLAUDE.md` for the full architecture rationale, in particular why this repo
 holds only the container-lifecycle/HTTP-client primitives, not the scene-state
@@ -45,9 +52,12 @@ tegrastats-derived numbers are not meaningful for a remote target - each script
 flags this in its own output, don't strip those caveats when reporting results).
 
 Every `scripts/*.py` accepts `--model-config <name>` (see `configs/models.yaml` for
-the registry - currently `7b-awq`, `3b-awq`, and `7b-awq-thor`) rather than hardcoding a single model,
-so adding a new size/quantization to evaluate means adding a row to that file, not
-editing every script.
+the full registry) rather than hardcoding a single model, so adding a new
+size/quantization/backend to evaluate means adding a row to that file, not editing
+every script. As of 2026-08-05: `7b-awq`/`3b-awq`/`7b-awq-thor` (the original AWQ
+int4 candidates), plus `qwen25-vl-7b-fp16`/`qwen3-vl-8b-fp16` (confirmed working)
+and `qwen25-vl-7b-int8-bnb`/`qwen3-vl-8b-int8-bnb` (currently blocked - see those
+rows' notes).
 
 ## Dataset staging
 
@@ -74,9 +84,9 @@ Unlike `jetson-yolov8-trt` (a bespoke TensorRT export/calibration/build pipeline
 genuinely reusable engineering), what's bespoke here is small - `vlm_coordinator.py`
 (Docker container lifecycle, health-check) and `vlm_client.py` (the blocking HTTP
 call to vLLM's OpenAI-compatible API) - the model itself is served by NVIDIA's
-prebuilt `ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin` image, not something built
-here. The value of splitting it out is still real: independently benchmarking
-model/quantization/dataset combinations without needing the rest of
+prebuilt `ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin`/`latest-jetson-thor` images,
+not something built here. The value of splitting it out is still real: independently
+benchmarking model/quantization/dataset combinations without needing the rest of
 `embedded-ai-chain`'s perception/dialogue pipeline running at all.
 
 Deliberately standalone, not importing anything from `embedded-ai-chain` (no
@@ -88,7 +98,7 @@ on its own.
 
 ## Watermark / license notice
 
-Qwen2.5-VL itself: Apache-2.0 (Qwen team). No watermarking - unlike this project's
-TTS candidates (Chatterbox's PerTh), VLM output carries no such marker.
+Qwen2.5-VL and Qwen3-VL: both Apache-2.0 (Qwen team). No watermarking - unlike this
+project's TTS candidates (Chatterbox's PerTh), VLM output carries no such marker.
 
 This wrapper: no separate license claimed here (internal eval tooling).

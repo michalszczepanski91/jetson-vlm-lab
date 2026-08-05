@@ -126,6 +126,7 @@ def main():
         gpu_memory_utilization=gpu_memory_utilization,
         max_model_len=max_model_len,
         enable_prefix_caching=False,
+        extra_args=variant.get("extra_args"),
     )
     print("Connecting to remote server..." if args.target == "remote" else "Starting vLLM container...")
     coordinator.start()
@@ -158,6 +159,14 @@ def main():
         if args.target == "remote":
             row["remote_host"] = args.remote_host
             row["remote_port"] = args.remote_port
+            row["prefix_caching_caveat"] = (
+                "prefix caching cannot be disabled for --target remote (no control "
+                "over the already-running server's startup args) - a large gap "
+                "between ttft p50 and p95/p99 here is consistent with most reps "
+                "hitting a cached prefix and one or more missing it, not real "
+                "steady-state variance. Not directly comparable to a local-target "
+                "run, which disables prefix caching explicitly"
+            )
         print(json.dumps(row, indent=2))
 
         if args.results_json:

@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-#  Makefile — jetson-qwen-2.5-VL developer shortcuts
+#  Makefile — jetson-vlm-lab developer shortcuts
 # ─────────────────────────────────────────────────────────────────────────────
 # serve-7b/serve-3b's env vars are hand-kept in sync with configs/models.yaml
 # (the actual source of truth the benchmark/validate scripts read) - these

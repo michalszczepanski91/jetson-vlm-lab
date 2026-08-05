@@ -47,23 +47,145 @@
     point, re-tune if it fails to start or leaves too little KV cache (see
     VlmCoordinator's --gpu-memory-utilization docs).
 
+qwen25-vl-7b-fp16:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  precision: "fp16/bf16, no quantization (official weights)"
+  backend: vllm
+  platform: orin
+  gpu_memory_utilization: 0.65  # confirmed working 2026-08-05, see note - 0.8 OOM'd
+  max_model_len: 4096
+  notes: >
+    Official unquantized Qwen2.5-VL-7B-Instruct - the fp16 baseline half of the
+    2026-08-05 fp16-vs-int8 x Qwen2.5-VL-vs-Qwen3-VL matrix. 0.8 failed outright
+    (vLLM's own clean error: "Free memory on device cuda:0 (21.69/29.98 GiB) on
+    startup is less than desired GPU memory utilization (0.8, 23.98 GiB)");
+    0.65 (19.5GiB) worked reliably standalone (no other pipeline components
+    running). Real scorecard, 2026-08-05: cold start 308s, latency
+    p50/p95/p99 2945/2954/2954ms (tight, barely moves), TTFT p50 635ms,
+    ~10.4 tok/s, GQA 50/100 (50.0%), peak system RAM ~25.9GB (tight against the
+    ~29GB total). Confirms fp16 at this size is right at the edge of what
+    standalone Orin can do at all - do not assume this coexists with
+    YOLO/STT/orchestrator the way the AWQ rows can't either.
+
+qwen25-vl-7b-int8-bnb:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  precision: "int8 (bitsandbytes, on-the-fly load-time quantization of official weights)"
+  backend: vllm
+  platform: orin
+  gpu_memory_utilization: 0.65
+  max_model_len: 4096
+  extra_args: ["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]
+  notes: >
+    BLOCKED as of 2026-08-05 - fails to load: "ImportError: bitsandbytes version
+    is wrong. Please install bitsandbytes>=0.48.1." The prebuilt
+    ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin image ships bitsandbytes
+    0.48.0.dev0+ff389db, one release behind what this vLLM version's
+    bitsandbytes quantization path requires - a real environment gap in
+    NVIDIA's image, not a config error here (mirrors the kind of Jetson
+    container-version-mismatch issue already in embedded-ai-chain's risk
+    register). Chosen over a pre-quantized int8 checkpoint from HF in the first
+    place because none found were both trustworthy provenance and
+    vLLM-compatible (see docs/promotion-contract.md's model-selection note:
+    options were OpenVINO-format, or third-party forks including several
+    "abliterated"/"uncensored" ones - not appropriate here). Not yet attempted:
+    upgrading bitsandbytes in-image (bind-mount or rebuild) - aarch64/Jetson
+    wheel availability for bitsandbytes>=0.48.1 is unconfirmed, could be a
+    from-source build. See docs/TODO.md Phase E.
+
+qwen3-vl-8b-fp16:
+  model: Qwen/Qwen3-VL-8B-Instruct
+  precision: "fp16/bf16, no quantization (official weights)"
+  backend: vllm
+  platform: orin
+  gpu_memory_utilization: 0.7  # 0.65 is marginal/flaky for this model - see note
+  max_model_len: 4096
+  notes: >
+    Official unquantized Qwen3-VL-8B-Instruct - closest official size to
+    Qwen2.5-VL-7B-Instruct (no matching 7B in the Qwen3-VL line: sizes are
+    2B/4B/8B/32B plus MoE variants). 0.65 (same value that works reliably for
+    qwen25-vl-7b-fp16) is right at the edge for this model: one run at 0.65
+    worked (cold start 348s, p50 4329ms), a later run at the identical setting
+    failed ("0.56 GiB KV cache is needed... available KV cache memory 0.39
+    GiB") - free-memory fluctuation between runs tips it either way, not a
+    deterministic pass/fail. 0.7 confirmed reliably working (real scorecard
+    run, 2026-08-05): cold start 352s, latency p50/p95/p99 4151/5413/6497ms
+    (real, larger spread than qwen25-vl-7b-fp16's - not investigated further),
+    TTFT p50 453ms, ~11.1 tok/s, GQA 55/100 (55.0%), peak system RAM ~26.6GB.
+    Tighter memory margin than qwen25-vl-7b-fp16 throughout (consistent with
+    8B > 7B) but higher GQA accuracy (55% vs 50%) and lower TTFT (453ms vs
+    635ms) - no single axis makes one model a clean winner yet, same "no
+    clean winner" shape as the earlier Qwen-vs-Phi comparison.
+
+qwen3-vl-8b-int8-bnb:
+  model: Qwen/Qwen3-VL-8B-Instruct
+  precision: "int8 (bitsandbytes, on-the-fly load-time quantization of official weights)"
+  backend: vllm
+  platform: orin
+  gpu_memory_utilization: 0.65
+  max_model_len: 4096
+  extra_args: ["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]
+  notes: >
+    Same official checkpoint as qwen3-vl-8b-fp16, quantized to int8 by vLLM at
+    load time via bitsandbytes. BLOCKED for the same reason as
+    qwen25-vl-7b-int8-bnb (not independently re-tested, same image/bitsandbytes
+    version, no reason to expect a different result) - see that row's note.
+
+qwen25-vl-7b-fp16-thor:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  precision: "fp16/bf16, no quantization (official weights)"
+  backend: vllm
+  platform: thor
+  gpu_memory_utilization: 0.25  # temporary test container, separate port from production
+  max_model_len: 4096
+  notes: >
+    Temporary test container (container name vllm-vlm-lab-test, port 8001),
+    launched via SSH alongside (not replacing) the production vllm-vlm-thor
+    container - torn down after benchmarking, not persistent. Uses the same
+    bind-mounted gpu_worker.py patch as production (see embedded-ai-chain's
+    2026-08-04 decision log for what that patch fixes). Use --target remote
+    --remote-host <thor-ip> --remote-port 8001 while this container is up (it
+    is not up by default - relaunch it to reproduce these numbers). Real
+    scorecard, 2026-08-05: latency p50/p95/p99 2250/2396/2553ms, ~12.1 tok/s,
+    GQA 50/100 (50.0%) - identical accuracy to qwen25-vl-7b-fp16's Orin result,
+    as expected (same weights, only platform differs). Carries the same
+    prefix-caching caveat as 7b-awq-thor (can't disable it on a remote target),
+    so the latency number isn't a clean isolated platform delta vs the Orin
+    fp16 row.
+
+qwen25-vl-7b-int8-bnb-thor:
+  model: Qwen/Qwen2.5-VL-7B-Instruct
+  precision: "int8 (bitsandbytes, on-the-fly load-time quantization of official weights)"
+  backend: vllm
+  platform: thor
+  gpu_memory_utilization: 0.15  # temporary test container
+  max_model_len: 4096
+  extra_args: ["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]
+  notes: >
+    BLOCKED, confirmed independently 2026-08-05 (not assumed from the Orin
+    result): same "ImportError: bitsandbytes version is wrong. Please install
+    bitsandbytes>=0.48.1" as Orin, despite Thor's image shipping a different
+    bitsandbytes build (0.48.0 full release vs Orin's 0.48.0.dev0) - both are
+    short of the >=0.48.1 vLLM's bitsandbytes loader requires. Confirms this is
+    a real cross-image vLLM/bitsandbytes version-pinning gap in NVIDIA's
+    prebuilt images generally, not specific to one image tag.
+
 7b-awq-thor:
   model: Qwen/Qwen2.5-VL-7B-Instruct-AWQ
   precision: "AWQ int4 (weights), bf16 activations"
   backend: vllm
   platform: thor
-  gpu_memory_utilization: null  # not controlled by these scripts - see note
-  max_model_len: null  # unknown - see note
+  gpu_memory_utilization: null  # not exposed by /v1/models - not controlled by these scripts, see note
+  max_model_len: 4096  # confirmed live via GET /v1/models, 2026-08-05
   notes: >
     What's actually running in production right now (embedded-ai-chain's
     RemoteVlmCoordinator, 2026-08-04), reached over the LAN rather than
     started by this repo's scripts - use --target remote --remote-host
     <thor-ip> (see docs/promotion-contract.md §1 and README's Quick start).
-    gpu_memory_utilization/max_model_len are left null rather than guessed:
-    the server was launched independently on Thor (see that project's
-    docs/environment.md for however it's actually started there), not by
-    VlmCoordinator, so this repo doesn't know its real serving args -
-    confirm and fill in before treating them as fact. No formal scorecard
-    exists for this row yet (only the 2026-08-04 migration's ad-hoc
-    standalone/pipeline spot checks: 2.11s / 3.16s) - see docs/TODO.md
-    Phase C.
+    gpu_memory_utilization stays null (not queryable from /v1/models, and
+    this repo doesn't own the server's startup args). Real scorecard run
+    2026-08-05 (see docs/benchmarks.md): latency p50/p95/p99 677/681/688ms,
+    GQA 51/100 (51.0%), TTFT p50 53ms. TextVQA still blocked - dataset not
+    staged (README's Dataset staging section). Latency/TTFT numbers carry a
+    real prefix-caching caveat - not disableable on a server this repo
+    doesn't own the startup of - see docs/benchmarks.md before comparing
+    directly to the platform: orin rows above.

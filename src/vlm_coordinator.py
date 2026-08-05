@@ -52,6 +52,7 @@ class VlmCoordinator:
         container_name: str = "vllm-vlm",
         ready_timeout: float = 600.0,  # generous: cold model download + CUDA graph capture
         stop_timeout: float = 15.0,
+        extra_args: list[str] | None = None,
     ):
         self._model = model
         self._port = port
@@ -70,6 +71,11 @@ class VlmCoordinator:
         self._container_name = container_name
         self._ready_timeout = ready_timeout
         self._stop_timeout = stop_timeout
+        # e.g. ["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"]
+        # for a candidate that needs vLLM flags this class has no dedicated
+        # constructor param for - see docs/promotion-contract.md's registry
+        # schema (configs/models.yaml's optional `extra_args` field).
+        self._extra_args = list(extra_args) if extra_args else []
 
         self._proc: subprocess.Popen | None = None
         self._ready_event = threading.Event()
@@ -103,6 +109,7 @@ class VlmCoordinator:
         ]
         if not self._enable_prefix_caching:
             cmd.append("--no-enable-prefix-caching")
+        cmd.extend(self._extra_args)
         self._proc = subprocess.Popen(cmd)
         self._poll_thread = threading.Thread(target=self._poll_health, daemon=True, name="vlm-coordinator-health")
         self._poll_thread.start()

@@ -57,53 +57,88 @@ Thor), so this is a real gap, not a nice-to-have.
       environment-specific (a LAN IP), hardcoding it into a Makefile target would
       be worse than the one-line commands now documented in README's Quick start.
       Revisit only if a stable, always-reachable hostname for Thor exists later
-- [ ] Not yet run for real against actual Thor hardware — everything above is
-      unit-tested (mocked `urlopen`/`Popen`) but no real `--target remote` request
-      has hit a real server yet. That real run is what Gate B actually requires
+- [x] Run for real against Thor: `benchmark.py`/`benchmark_streaming.py`/
+      `validate_gqa.py` all succeeded end-to-end with `--target remote
+      --remote-host 10.8.32.124` against the live production server (`7b-awq-thor`).
+      SSH access to Thor also confirmed separately (batch/key auth already works).
 
 **GATE B** — one real run of each script against Thor's already-running server
-succeeds end-to-end (not just unit-tested). **Not yet met** — code is in place,
-real-hardware verification is the remaining item.
+succeeds end-to-end. **Met, 2026-08-05.**
 
 ## Phase C — Real Thor scorecard for the current model
 
-- [ ] Run the full scorecard (§3 of the promotion contract) for `7b-awq` on
-      `platform: thor`: cold-start-equivalent, latency p50/p95/p99, TTFT/tokens-per-sec,
-      GQA, TextVQA, KV-cache headroom
-- [ ] Add the resulting `configs/models.yaml` row (`backend: vllm`, `platform: thor`)
-      and output files under `output/`
-- [ ] Write up the Orin-vs-Thor delta for the *same* model/quant — this isolates the
-      platform effect before any new model/backend is introduced, giving a clean
-      baseline for judging future candidates
+- [x] Full scorecard for `7b-awq-thor` (`platform: thor`), 2026-08-05: latency
+      p50/p95/p99 677/681/688ms, TTFT p50 53ms, GQA 51/100 (51.0%). TextVQA still
+      blocked (dataset not staged, unrelated to platform). Real methodology caveat
+      found while running this: prefix caching can't be disabled on a server this
+      repo doesn't own the startup args of, so these latency/TTFT numbers likely
+      benefit from cache hits on the repeated fixed (image, prompt) pair - flagged
+      in both the script output (`prefix_caching_caveat`) and the registry row's
+      notes, not silently reported as directly comparable to the Orin AWQ rows.
+- [x] Orin-vs-Thor delta for the same model/quant: Thor p50 677ms vs Orin's
+      historical 1129ms (different measurement conditions - not a clean isolated
+      platform-only delta given the prefix-caching caveat above, but directionally
+      consistent with Thor being the more capable machine).
 
-**GATE C** — current production model has a real, complete scorecard on its actual
-production platform. (Today it has neither — the Orin numbers are for a
-configuration nothing runs anymore, and Thor has no formal scorecard, only the
-ad-hoc 2.11s/3.16s spot checks from the migration itself.)
+**GATE C** — met, 2026-08-05, with the prefix-caching caveat noted above as a real
+limitation on how directly these numbers can be compared platform-to-platform.
 
 ## Phase D — Model/backend survey (research, no code yet)
 
-- [ ] Does a Qwen3-VL (or "3.5") release exist yet, and does vLLM on Jetson support
-      it? If not released, this stays a placeholder, not a registry row
-- [ ] Is there a working TensorRT-LLM `trtllm-serve` path on Jetson Orin/Thor
-      (prebuilt image, the way `ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin` exists
-      for vLLM)? If `trtllm-serve` genuinely speaks the same OpenAI-compatible API,
-      no new coordinator class is needed at all (see promotion contract §1) — confirm
-      this before assuming backend-pluggability work is required
-- [ ] Re-confirm Phi-3.5-Vision is still worth carrying forward as a candidate on
-      Thor, given the existing "no clean winner" Orin-era comparison (accuracy vs.
-      consistency tradeoff) — or record that the tradeoff resolved differently under
-      Thor's larger KV cache
+- [x] Qwen3-VL confirmed real (HF search, 2026-08-05): released Sep-Oct 2025,
+      sizes 2B/4B/8B/32B/30B-A3B(MoE)/235B-A22B(MoE). No "Qwen3.5-VL" exists -
+      that was this project's own shorthand for Qwen3-VL, not a separate release.
+      Closest size match to Qwen2.5-VL-7B-Instruct is Qwen3-VL-8B-Instruct (no 7B
+      in the Qwen3-VL line).
+- [x] No trustworthy + vLLM-compatible pre-quantized int8 checkpoint exists for
+      either family (HF search, 2026-08-05) - see promotion-contract.md §2a for
+      the full reasoning and the on-the-fly-bitsandbytes decision it led to.
+- [ ] TensorRT-LLM `trtllm-serve` on Jetson Orin/Thor - not yet checked
+- [ ] Re-confirm Phi-3.5-Vision as a candidate on Thor - not yet checked
 
-**GATE D** — a short, dated list of what's actually testable right now vs. still
-unreleased/unsupported, so Phase E doesn't chase unavailable models.
+**GATE D** — partially met: the two questions that actually blocked Phase E
+(does Qwen3-VL exist, is there a usable int8 checkpoint) are answered. TensorRT-LLM
+and Phi-3.5-Vision remain open but didn't block starting Phase E.
 
 ## Phase E — Add and run real candidates
 
-- [ ] For each candidate confirmed testable in Phase D: add a `configs/models.yaml`
-      row (`backend`/`platform` set per §2), run the full scorecard on Thor
-- [ ] Keep the qualitative spot-check question/image set fixed across all candidates
-      (per promotion contract §3 — same questions, not hand-picked per model)
+- [x] Added 4 new Orin rows: `qwen25-vl-7b-fp16`, `qwen25-vl-7b-int8-bnb`,
+      `qwen3-vl-8b-fp16`, `qwen3-vl-8b-int8-bnb` (`configs/models.yaml`)
+- [x] Added `extra_args` support to this repo's own `VlmCoordinator` (it never had
+      it - only `embedded-ai-chain`'s copy did) so registry rows can pass arbitrary
+      `vllm serve` flags (e.g. the bitsandbytes quantization flags) without a new
+      constructor parameter per flag
+- [x] `qwen25-vl-7b-fp16` on Orin: full scorecard 2026-08-05.
+      `gpu_memory_utilization=0.8` OOM'd outright (real vLLM error: only
+      21.69/29.98 GiB free at startup); `0.65` works reliably. Cold start 308s,
+      latency p50/p95/p99 2945/2954/2954ms, TTFT p50 635ms, ~10.4 tok/s,
+      GQA 50/100 (50.0%), peak system RAM ~25.9GB - right at the edge of what
+      standalone Orin (no other pipeline components resident) can do at all.
+- [x] `qwen3-vl-8b-fp16` on Orin: full scorecard 2026-08-05. `0.65` is flaky for
+      this model specifically - one run worked, a later run at the identical
+      setting failed on KV cache size (free-memory fluctuation between runs, not
+      deterministic); `0.7` confirmed reliably working. Cold start 352s, latency
+      p50/p95/p99 4151/5413/6497ms (real, larger spread than the 7B's - not
+      investigated further), TTFT p50 453ms, ~11.1 tok/s, GQA 55/100 (55.0%),
+      peak system RAM ~26.6GB. No clean winner vs Qwen2.5-VL-7B yet: Qwen3-VL-8B
+      has higher GQA and lower TTFT, but a tighter memory margin and higher
+      p95/p99 latency spread.
+- [ ] `qwen25-vl-7b-int8-bnb` / `qwen3-vl-8b-int8-bnb` on Orin: **BLOCKED** -
+      `ghcr.io/nvidia-ai-iot/vllm:latest-jetson-orin` ships
+      `bitsandbytes==0.48.0.dev0`, one release behind what vLLM's bitsandbytes
+      loader requires (`>=0.48.1`). See `configs/models.yaml` notes and
+      promotion-contract.md §2a. Not yet attempted: in-image upgrade (uncertain -
+      aarch64/Jetson wheel availability for the newer version is unconfirmed).
+- [ ] Same 4 candidates on Thor - in progress. Launching temporary test
+      containers via SSH on a separate port (8001), alongside (not replacing) the
+      production `vllm-vlm-thor` container - production's own bind-mounted
+      `gpu_worker.py` patch (works around a real vLLM memory-profiling assert
+      bug, see embedded-ai-chain's 2026-08-04 decision log) is being replicated
+      for these test containers too, since there's no reason to expect the bug
+      not to recur otherwise.
+- [ ] Keep the qualitative spot-check question/image set fixed across all
+      candidates (per promotion contract §3 — not yet done, still only latency/
+      streaming/GQA numbers so far, no matched-question spot-check)
 
 ## Phase F — Declare (or defer) a winner
 
@@ -120,12 +155,20 @@ repos, not just left in this file.
 
 ## Deferred / explicitly not doing yet
 
-- **Repo rename / scope broadening beyond Qwen2.5-VL** — revisit once Phase D/E
-  actually adds a second model family for real, not before (see the earlier
-  discussion in `embedded-ai-chain`'s memory of this project — don't design for
-  hypothetical future requirements)
 - **A declarative multi-machine launch config** (pick network+platform, one script
   brings everything up) — `embedded-ai-chain/docs/TODO.md`'s 2026-08-04 decision log
   already judged this premature for a 2-machine, 1-remote-component reality; revisit
   together with that project's own "embedded platform zoo" goal, not from this repo
   in isolation
+- **Upgrading bitsandbytes in-image to unblock int8** — real uncertainty (aarch64
+  wheel availability), deferred rather than attempted blind; revisit if int8
+  numbers turn out to matter for the final decision
+
+## Done, no longer deferred
+
+- **Repo rename** (`jetson-qwen-2.5-VL` -> `jetson-vlm-lab`, local path/`.gitmodules`/
+  docs done 2026-08-05; actual GitHub repo rename pending manual action - the
+  token used here lacks admin rights on that repo) and **scope broadening beyond
+  Qwen2.5-VL** (Qwen3-VL added 2026-08-05, both fp16 confirmed working) - both
+  triggered by direct user request, not by this file's own earlier "revisit
+  once a second model family is added" condition alone

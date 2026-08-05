@@ -79,6 +79,7 @@ def main():
         ready_timeout=args.ready_timeout,
         gpu_memory_utilization=gpu_memory_utilization,
         max_model_len=max_model_len,
+        extra_args=variant.get("extra_args"),
     )
 
     if args.target == "remote":

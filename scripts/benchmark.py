@@ -84,6 +84,7 @@ def main():
         gpu_memory_utilization=gpu_memory_utilization,
         max_model_len=max_model_len,
         enable_prefix_caching=args.enable_prefix_caching,
+        extra_args=variant.get("extra_args"),
     )
 
     def setup():
@@ -122,6 +123,15 @@ def main():
             "below describe the machine running THIS script, not the remote "
             "inference server actually doing the work - meaningless for judging "
             "the server's real thermal/power/memory behavior"
+        )
+        extra_metadata["prefix_caching_caveat"] = (
+            "--enable-prefix-caching is not applied for --target remote - "
+            "RemoteVlmCoordinator doesn't own the server's startup args, so this "
+            "repeated identical (image, prompt) benchmark may be measuring "
+            "cache-hit latency rather than the cold-prefill cost the local-target "
+            "case gets by passing --no-enable-prefix-caching. Not directly "
+            "comparable to a platform: orin row measured with prefix caching "
+            "explicitly off unless this is controlled for - see docs/TODO.md"
         )
 
     run_benchmark(
