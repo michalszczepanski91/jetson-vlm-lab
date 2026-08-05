@@ -129,16 +129,25 @@ and Phi-3.5-Vision remain open but didn't block starting Phase E.
       loader requires (`>=0.48.1`). See `configs/models.yaml` notes and
       promotion-contract.md §2a. Not yet attempted: in-image upgrade (uncertain -
       aarch64/Jetson wheel availability for the newer version is unconfirmed).
-- [ ] Same 4 candidates on Thor - in progress. Launching temporary test
-      containers via SSH on a separate port (8001), alongside (not replacing) the
-      production `vllm-vlm-thor` container - production's own bind-mounted
-      `gpu_worker.py` patch (works around a real vLLM memory-profiling assert
-      bug, see embedded-ai-chain's 2026-08-04 decision log) is being replicated
-      for these test containers too, since there's no reason to expect the bug
-      not to recur otherwise.
+- [x] Same 4 candidates on Thor: both fp16 rows done (`qwen25-vl-7b-fp16-thor`,
+      `qwen3-vl-8b-fp16-thor`), via temporary test containers on port 8001
+      (production `vllm-vlm-thor` left running throughout, never touched).
+      Both int8 rows re-confirmed blocked on Thor's image too, independently
+      (see Phase D/promotion-contract.md §2a) - not re-attempted per-model since
+      the root cause is the image's bitsandbytes version, not the model.
+      GQA accuracy matched Orin's numbers closely on both models (50/50 and
+      55/54), a useful sanity check that the harness/scoring is measuring the
+      model, not the platform, when it should be.
 - [ ] Keep the qualitative spot-check question/image set fixed across all
       candidates (per promotion contract §3 — not yet done, still only latency/
       streaming/GQA numbers so far, no matched-question spot-check)
+
+**Fp16 matrix complete as of 2026-08-05** (Qwen2.5-VL-7B x Qwen3-VL-8B x Orin x
+Thor, 4/4 combos): no clean winner yet between the two models - Qwen3-VL-8B has
+higher GQA accuracy and lower TTFT on both platforms, but a tighter memory margin
+and a larger p95/p99 latency spread than Qwen2.5-VL-7B on both platforms too. int8
+is 0/4 (blocked everywhere, same root cause). TextVQA remains blocked for all
+candidates (dataset staging gap, unrelated to model/platform/precision).
 
 ## Phase F — Declare (or defer) a winner
 

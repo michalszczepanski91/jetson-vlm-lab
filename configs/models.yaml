@@ -152,6 +152,24 @@ qwen25-vl-7b-fp16-thor:
     so the latency number isn't a clean isolated platform delta vs the Orin
     fp16 row.
 
+qwen3-vl-8b-fp16-thor:
+  model: Qwen/Qwen3-VL-8B-Instruct
+  precision: "fp16/bf16, no quantization (official weights)"
+  backend: vllm
+  platform: thor
+  gpu_memory_utilization: 0.25  # temporary test container, separate port from production
+  max_model_len: 4096
+  notes: >
+    Temporary test container (vllm-vlm-lab-test, port 8001, same container
+    reused after stopping the qwen25-vl-7b-fp16-thor one) - not persistent,
+    same gpu_worker.py patch mount as production, torn down after
+    benchmarking. Real scorecard, 2026-08-05: latency p50/p95/p99
+    2498/3585/4647ms (real, larger spread than qwen25-vl-7b-fp16-thor's -
+    consistent with the same larger-spread pattern seen on Orin for this
+    model), ~15.7 tok/s, GQA 54/100 (54.0%, vs Orin's 55/100 - small sampling
+    variance, not a real platform effect). Carries the same prefix-caching
+    caveat as every --target remote row here.
+
 qwen25-vl-7b-int8-bnb-thor:
   model: Qwen/Qwen2.5-VL-7B-Instruct
   precision: "int8 (bitsandbytes, on-the-fly load-time quantization of official weights)"
